@@ -202,6 +202,55 @@ The task definition is shared across domains, so registration at startup is the 
 
 ---
 
+## Prioritising workflows (Postgres)
+
+To make some workflows run ahead of others, use a **priority domain**, not the workflow `priority` field.
+
+**Why not `priority`?** The Postgres queue takes tasks in the order they became ready and only compares `priority` between tasks queued at the same instant (`ORDER BY deliver_on, priority DESC`), so in practice it doesn't reorder anything. Redis and MySQL do use it, so this advice is specific to Postgres.
+
+**A priority lane works because it is a separate queue.** Priority tasks go to `priority:<task>`, polled by its own workers, so they never wait behind the default queue's backlog.
+
+### 1. Run two pools of the same image
+
+```yaml
+services:
+  my-worker:
+    image: my-worker:latest
+    deploy: { replicas: 3 }
+    # WORKER_DOMAIN blank → default queue
+
+  my-worker-priority:
+    image: my-worker:latest
+    environment:
+      WORKER_DOMAIN: priority
+    deploy: { replicas: 1 }
+```
+
+### 2. Start urgent workflows in the lane
+
+```json
+POST /api/workflow
+{
+  "name": "my_workflow",
+  "input": { "id": 42 },
+  "taskToDomain": { "*": "priority,NO_DOMAIN" }
+}
+```
+
+Normal workflows are started as usual, with no `taskToDomain`.
+
+`priority,NO_DOMAIN` falls back to the default queue only if no priority worker has polled in the last ~10 seconds. A strict `"priority"` would instead wait for the priority pool.
+
+### Things to plan for
+
+- **Size the priority pool for its peak load.** If it's busy but still polling, priority tasks queue up in the lane. They don't overflow to the default pool.
+- **Every task type in the workflow needs a priority worker** if you map `*`. Otherwise map only the task types that have a priority pool, for example `{ "my_worker": "priority,NO_DOMAIN" }`.
+- **The priority pool sits idle when there's no urgent work.** Keep it small. Its workers don't help with the default backlog.
+- **The domain is chosen when a task is scheduled.** A task already in the default queue stays there.
+- **Sub-workflows inherit the parent's `taskToDomain`**, so a priority run stays priority all the way down.
+
+---
+
 ## Infrastructure
 
 | Item | Value |
