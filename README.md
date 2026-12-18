@@ -102,6 +102,7 @@ docker run --rm \
 |---|---|---|---|
 | `WORKER_MODULE` | Yes | — | Absolute path to the worker JS file |
 | `WORKER_CONCURRENCY` | No | `5` | Number of tasks polled concurrently. Overrides `workerDef.concurrency` |
+| `WORKER_DOMAIN` | No | `""` (none) | [Task domain](#task-domains) to poll in. Overrides `workerDef.domain`. Blank or `NO_DOMAIN` polls the default queue |
 | `CONDUCTOR_SERVER_URL` | No | `http://localhost:8080/api` | Conductor API base URL |
 | `CONDUCTOR_KEY_ID` | No | `""` | Orkes key ID. Leave blank for open-source Conductor |
 | `CONDUCTOR_KEY_SECRET` | No | `""` | Orkes key secret. Leave blank for open-source Conductor |
@@ -145,6 +146,7 @@ Applies a [jq](https://jqlang.org) expression to a JSON object. Throws with a de
 |---|---|---|
 | `workerDef.taskDefName` | Yes | Conductor task name |
 | `workerDef.pollInterval` | No | Poll interval in ms. Defaults to `1000` |
+| `workerDef.domain` | No | Default [task domain](#task-domains) to poll in. Overridden by `WORKER_DOMAIN` |
 | `workerDef.taskDef` | No | Task registration metadata. If omitted, the task must already be registered in Conductor |
 | `execute` | Yes | Async function `(task) => TaskResult` |
 
@@ -158,6 +160,48 @@ ${task_ref.output.result.your_field}
 
 ---
 
+## Task domains
+
+Conductor [task domains](https://conductor-oss.org/documentation/api/taskdomains.html) let several pools of workers serve the same task type while each workflow chooses which pool runs its tasks: for example per tenant, per environment, or a developer's local worker against a shared server.
+
+A worker joins a domain by polling in it. The domain is resolved in this order:
+
+1. `WORKER_DOMAIN` env var, if not blank
+2. `workerDef.domain` in the worker module
+3. No domain: the worker polls the default queue
+
+Setting either one to `NO_DOMAIN` also means the default queue. A domain must not contain whitespace, `,` or `:`; the worker exits at startup if it does.
+
+The same image can run in several domains by changing only the env var:
+
+```bash
+docker run --rm -e WORKER_DOMAIN=tenant_a my-worker:latest
+docker run --rm -e WORKER_DOMAIN=tenant_b my-worker:latest
+```
+
+Polling in a domain is only half of it: the **workflow** decides where its tasks go, through `taskToDomain` when it starts.
+
+```json
+POST /api/workflow
+{
+  "name": "my_workflow",
+  "input": { },
+  "taskToDomain": {
+    "my_worker": "tenant_a",
+    "*": "NO_DOMAIN"
+  }
+}
+```
+
+- A task whose type is mapped to a domain is queued only in that domain, so it runs only on workers polling that domain. Workers in no domain will not pick it up.
+- A comma-separated list (`"tenant_a,NO_DOMAIN"`) is tried in order: Conductor uses the first domain with a worker that has polled recently, which gives a fallback to the default queue.
+- `"*"` sets the mapping for every task type not listed.
+- A workflow started without `taskToDomain` queues its tasks in the default queue, which only workers with no domain poll.
+
+The task definition is shared across domains, so registration at startup is the same whatever the domain.
+
+---
+
 ## Infrastructure
 
 | Item | Value |
@@ -168,4 +212,5 @@ ${task_ref.output.result.your_field}
 | jq binding | `node-jq ^4.0.0` (uses system binary) |
 | Default concurrency | 5 |
 | Default poll interval | 1000 ms |
+| Default task domain | none (default queue) |
 

@@ -8,6 +8,8 @@
  * Environment variables (base):
  *   WORKER_MODULE        – Absolute path to the worker JS file (required)
  *   WORKER_CONCURRENCY   – Poll concurrency, overrides workerDef value (default: 5)
+ *   WORKER_DOMAIN        – Task domain to poll in, overrides workerDef value
+ *                          (default: none — polls the default, un-domained queue)
  *   CONDUCTOR_SERVER_URL – Conductor API base URL (default: http://localhost:8080/api)
  *   CONDUCTOR_KEY_ID     – Orkes key ID (leave blank for open-source Conductor)
  *   CONDUCTOR_KEY_SECRET – Orkes key secret (leave blank for open-source Conductor)
@@ -64,6 +66,24 @@ async function main() {
   }
 
   // ---------------------------------------------------------------------------
+  // Domain — env var wins, falls back to workerDef, then no domain.
+  // An empty/blank value means "no domain" (poll the default queue), so
+  // WORKER_DOMAIN="" in the base image doesn't shadow workerDef.domain.
+  // ---------------------------------------------------------------------------
+  const envDomain = (process.env.WORKER_DOMAIN || "").trim();
+  const defDomain = typeof workerDef.domain === "string" ? workerDef.domain.trim() : "";
+  let domain      = envDomain || defDomain || undefined;
+
+  // NO_DOMAIN is Conductor's taskToDomain keyword for the default queue.
+  if (domain === "NO_DOMAIN") domain = undefined;
+
+  // Commas and colons have meaning in taskToDomain / queue names.
+  if (domain !== undefined && /[\s,:]/.test(domain)) {
+    console.error(`FATAL: Task domain must not contain whitespace, "," or ":", got "${domain}"`);
+    process.exit(1);
+  }
+
+  // ---------------------------------------------------------------------------
   // Conductor client
   // ---------------------------------------------------------------------------
   const client = await orkesConductorClient({
@@ -109,12 +129,13 @@ async function main() {
       execute,
       concurrency,
       pollInterval: workerDef.pollInterval ?? 1000,
+      domain,
     },
   ]);
 
   manager.startPolling();
   console.log(
-    `Worker "${workerDef.taskDefName}" polling — concurrency: ${concurrency}, pollInterval: ${workerDef.pollInterval ?? 1000}ms`
+    `Worker "${workerDef.taskDefName}" polling — domain: ${domain ?? "(none)"}, concurrency: ${concurrency}, pollInterval: ${workerDef.pollInterval ?? 1000}ms`
   );
 }
 
