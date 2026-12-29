@@ -27,6 +27,10 @@ ENV CONDUCTOR_KEY_SECRET=""
 # Concurrency — overridden per deployment
 ENV WORKER_CONCURRENCY="5"
 
+# Task domain(s) — blank means poll the default (un-domained) queue.
+# A comma-separated list is polled in priority order, e.g. "priority,NO_DOMAIN".
+ENV WORKER_DOMAIN=""
+
 # Worker images must set this to their worker file path
 ENV WORKER_MODULE=""
 
