@@ -1,16 +1,16 @@
 FROM node:22-alpine
 
-# System dependencies available to all workers
-RUN apk add --no-cache jq
+# System dependencies available to all workers.
+# apk upgrade pulls in OS security fixes published since the node image was built.
+RUN apk upgrade --no-cache && apk add --no-cache jq
 
 WORKDIR /app
 
-# Install base dependencies
-COPY package.json ./
-RUN npm install --omit=dev
+# Install base dependencies exactly as locked
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
 
-# Tell node-jq to use the system binary
-ENV NODE_JQ_SKIP_INSTALL_BINARY=true
+# jq binary used by lib/filter.js
 ENV JQ_PATH=/usr/bin/jq
 
 # Shared libraries available to all workers at /app/lib/

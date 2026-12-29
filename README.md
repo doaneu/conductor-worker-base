@@ -282,7 +282,7 @@ That reserves capacity for urgent work, but those workers sit idle when there's 
 | Base image | `node:22-alpine` |
 | System packages | `jq` |
 | Conductor SDK | `@io-orkes/conductor-javascript ^3.0.0` |
-| jq binding | `node-jq ^4.0.0` (uses system binary) |
+| jq binding | none: `lib/filter.js` runs the system jq directly |
 | Default concurrency | 5 |
 | Default poll interval | 1000 ms |
 | Default task domain | none (default queue) |
